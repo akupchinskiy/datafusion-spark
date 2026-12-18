@@ -294,10 +294,17 @@ fn split_pairs<'a>(text: &'a str, pair_delim: &'a str) -> impl Iterator<Item = &
 }
 
 /// Splits a pair into its key and value. An empty pair is an empty key with a NULL
-/// value, also when the key-value delimiter is empty.
+/// value. With an empty key-value delimiter the key is the first character and the
+/// value is the rest of the pair, or NULL when nothing is left, as in Spark.
 fn split_key_value<'a>(pair: &'a str, kv_delim: &str) -> (&'a str, Option<&'a str>) {
     if pair.is_empty() {
         return ("", None);
+    }
+    if kv_delim.is_empty() {
+        // `splitn(2, "")` would yield an empty key and the whole pair as the value.
+        let end = pair.chars().next().map_or(0, char::len_utf8);
+        let (key, value) = pair.split_at(end);
+        return (key, (!value.is_empty()).then_some(value));
     }
     let mut kv_iter = pair.splitn(2, kv_delim);
     let key = kv_iter.next().unwrap_or("");

@@ -62,8 +62,7 @@ SELECT str_to_map('a:1,b:2,');
 {a: 1, b: 2, : NULL}
 
 # A delimiter-only string contains two empty pairs
-statement error
-Duplicate map key ''
+statement error Duplicate map key ''
 SELECT str_to_map(',');
 
 # Empty pairs with per-row delimiters and a normal row between them
@@ -85,24 +84,48 @@ SELECT str_to_map('a', '');
 ----
 {a: NULL}
 
+# An empty kv delimiter takes the first character as the key, as in Spark
+query ?
+SELECT str_to_map('ab', ',', '');
+----
+{a: b}
+
+query ?
+SELECT str_to_map('a:1', ',', '');
+----
+{a: :1}
+
+query ?
+SELECT str_to_map('a,,b', ',', '');
+----
+{a: NULL, : NULL, b: NULL}
+
+# The key is the first Unicode character
+query ?
+SELECT str_to_map(col, ',', '')
+FROM (VALUES ('é'), ('中'), ('😀'), ('éb'), ('中:1'), ('😀xyz')) AS t(col);
+----
+{é: NULL}
+{中: NULL}
+{😀: NULL}
+{é: b}
+{中: :1}
+{😀: xyz}
+
 # Duplicate keys: EXCEPTION policy (Spark 3.0+ default)
-statement error
-Duplicate map key
+statement error \[DUPLICATED_MAP_KEY\] Duplicate map key 'a' was found
 SELECT str_to_map('a:1,b:2,a:3');
 
 # Triple+ occurrences of the same key still raise DUPLICATED_MAP_KEY.
-statement error
-Duplicate map key 'a'
+statement error Duplicate map key 'a'
 SELECT str_to_map('a:1,a:2,a:3');
 
 # Duplicate where one occurrence is missing the kv_delim (value = NULL) still errors.
-statement error
-Duplicate map key 'a'
+statement error Duplicate map key 'a'
 SELECT str_to_map('a,b:2,a:3');
 
 # Multi-row input: a clean row followed by a duplicate row fails on the duplicate row.
-statement error
-Duplicate map key 'a'
+statement error Duplicate map key 'a'
 SELECT str_to_map(col) FROM (VALUES ('a:1,b:2'), ('a:3,a:4')) AS t(col);
 
 # Additional tests (DataFusion-specific)
