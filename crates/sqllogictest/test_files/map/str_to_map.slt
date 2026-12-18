@@ -50,6 +50,41 @@ SELECT str_to_map('a=1&b=2&c=3', '&', '=');
 ----
 {a: 1, b: 2, c: 3}
 
+# Empty pairs are kept as an empty key with a NULL value, as in Spark
+query ?
+SELECT str_to_map('a,,b');
+----
+{a: NULL, : NULL, b: NULL}
+
+query ?
+SELECT str_to_map('a:1,b:2,');
+----
+{a: 1, b: 2, : NULL}
+
+# A delimiter-only string contains two empty pairs
+statement error
+Duplicate map key ''
+SELECT str_to_map(',');
+
+# Empty pairs with per-row delimiters and a normal row between them
+query ?
+SELECT str_to_map(col, pair_delim, kv_delim)
+FROM (VALUES
+    ('a=1&&b=2', '&', '='),
+    ('a=3', '&', '='),
+    (',a', ',', ':')
+) AS t(col, pair_delim, kv_delim);
+----
+{a: 1, : NULL, b: 2}
+{a: 3}
+{: NULL, a: NULL}
+
+# An empty pair delimiter must not introduce empty boundary keys
+query ?
+SELECT str_to_map('a', '');
+----
+{a: NULL}
+
 # Duplicate keys: EXCEPTION policy (Spark 3.0+ default)
 statement error
 Duplicate map key
@@ -137,6 +172,30 @@ query ?
 SELECT str_to_map('a:1,b:2,a');
 ----
 {a: NULL, b: 2}
+
+# Empty keys deduplicate, overwrite in both directions, and reset between rows
+# xfail spark: runner: SET spark.map_key_dedup_policy is not mapped to spark.sql.mapKeyDedupPolicy, so Spark keeps EXCEPTION
+query ?
+SELECT str_to_map(col)
+FROM (VALUES (','), ('a,:1,b,'), (',a:1,:2'), ('a:9')) AS t(col);
+----
+{: NULL}
+{a: NULL, : NULL, b: NULL}
+{: 2, a: 1}
+{a: 9}
+
+# An empty pair has a NULL value even with an empty kv delimiter
+# xfail spark: runner: SET spark.map_key_dedup_policy is not mapped to spark.sql.mapKeyDedupPolicy, so Spark keeps EXCEPTION
+query ?
+SELECT str_to_map(',', ',', '');
+----
+{: NULL}
+
+# An empty pair delimiter must not introduce empty boundary keys
+query ?
+SELECT str_to_map('a', '');
+----
+{a: NULL}
 
 # Multi-row: both clean and duplicate rows succeed under LAST_WIN.
 # xfail spark: runner: SET spark.map_key_dedup_policy is not mapped to spark.sql.mapKeyDedupPolicy, so Spark keeps EXCEPTION
